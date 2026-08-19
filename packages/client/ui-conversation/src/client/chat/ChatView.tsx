@@ -18,6 +18,7 @@ import { IconChevronDownOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
+import { StreamingCallSeat } from './StreamingCallSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
 import css from './ChatView.module.css'
 
@@ -395,6 +396,16 @@ export function ChatView({
               t={t}
             />
           ))}
+          {/* The in-flight Tool call renders where its finalized card will
+              land: the seat owns its own partial subscription, so argument
+              deltas never re-render the ordered list above it. */}
+          <StreamingCallSeat
+            useSession={useSession}
+            renderSlot={renderSlot}
+            cwd={cwd}
+            openFile={openFile}
+            t={t}
+          />
           {/* No pending placeholders: questions (ui-user-questions) and approvals
               (ApprovalPanel) both take over the composer, so a flow card would
               double-render the same wait. */}

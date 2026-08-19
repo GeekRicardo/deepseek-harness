@@ -971,6 +971,121 @@ describe('ChatView', () => {
     expect(owner.inspectCall).toBe(h.inspectCall)
   })
 
+  it('seats a streaming tool call at the flow tail, ahead of the turn status', () => {
+    const h = makeHarness({ nodes: [user(1, 'q')], running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'text', text: 'let me look' },
+        { kind: 'tool-call', callId: 'c1', name: 'bash', argsRaw: '{"command":"ls -la' },
+      ] } })
+    })
+    const row = view.container.querySelector('[data-chat-flow-kind="streaming-call"]')
+    expect(row?.textContent).toContain('bash')
+    expect(row?.textContent).toContain('{"command":"ls -la')
+    // The materialized card lands in the same place: the row sits after the
+    // ordered nodes and before the turn-level activity label.
+    const status = view.getByRole('status')
+    expect(row?.compareDocumentPosition(status)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('names the streaming seat by wire tool name and drops it when the message finalizes', () => {
+    const h = makeHarness({ running: true })
+    const calls: { key: string; owner: object; entryKey?: string }[] = []
+    h.props.renderSlot = ((key: string, owner: object, opts?: { entryKey?: string; fallback?: React.ReactNode }) => {
+      calls.push({ key, owner, ...(opts?.entryKey !== undefined ? { entryKey: opts.entryKey } : {}) })
+      return key === 'conversation.chat.streamingCall' ? <div data-testid="own-stream" /> : opts?.fallback ?? null
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'tool-call', callId: 'c1', name: 'write', argsRaw: '{"file_path":"a.ts"' },
+      ] } })
+    })
+    expect(view.getByTestId('own-stream')).toBeTruthy()
+    expect(calls.at(-1)).toMatchObject({
+      key: 'conversation.chat.streamingCall',
+      entryKey: 'write',
+      owner: { callId: 'c1', toolName: 'write', argsRaw: '{"file_path":"a.ts"', turn: 2, step: 1 },
+    })
+    expect((calls.at(-1)?.owner as { openFile: unknown }).openFile).toBe(h.openFile)
+    // assistant/message supersedes the partial before tool/call materializes
+    // the card, so the seat empties without ever double-rendering the call.
+    act(() => { h.set({ partial: null }) })
+    expect(view.queryByTestId('own-stream')).toBeNull()
+  })
+
+  it('the shipped streaming row waits for the tool name and follows the argument tail', () => {
+    const h = makeHarness({ running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'tool-call', callId: '', name: '', argsRaw: '' },
+      ] } })
+    })
+    const row = () => view.container.querySelector('[data-chat-flow-kind="streaming-call"]')
+    expect(row()?.textContent).toContain(zh['chat.streamingCall.pending'])
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'tool-call', callId: 'c1', name: 'write', argsRaw: `{"content":"${'x'.repeat(500)}\\nlast line` },
+      ] } })
+    })
+    const text = row()?.textContent ?? ''
+    expect(text.endsWith(' last line')).toBe(true)
+    expect(text).not.toContain('{"content"')
+  })
+
+  it('a late text block-start does not disturb the streaming row it precedes', () => {
+    const h = makeHarness({ running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    const call = { kind: 'tool-call' as const, callId: '', name: 'bash', argsRaw: '{"command":"ls' }
+    act(() => { h.set({ partial: { turn: 2, step: 1, blocks: [call] } }) })
+    const row = view.container.querySelector('[data-chat-flow-kind="streaming-call"]')
+    expect(row).not.toBeNull()
+    // The runtime compacts a sparse block array, so an out-of-order text
+    // block-start renumbers every block behind it. The seat keys on position
+    // among tool calls, which that renumbering cannot move: same DOM node,
+    // no remount, no lost scroll offset.
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [{ kind: 'text', text: 'thinking out loud' }, call] } })
+    })
+    expect(view.container.querySelector('[data-chat-flow-kind="streaming-call"]')).toBe(row)
+    // The provider id arriving late is the other renumbering the row must
+    // survive: identity is positional, so the id lands as a prop.
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'text', text: 'thinking out loud' },
+        { ...call, callId: 'late-id', argsRaw: '{"command":"ls -la' },
+      ] } })
+    })
+    expect(view.container.querySelector('[data-chat-flow-kind="streaming-call"]')).toBe(row)
+    expect(row?.textContent).toContain('ls -la')
+  })
+
+  it('argument deltas leave the ordered rows at zero re-renders', () => {
+    const h = makeHarness({ nodes: [user(1, 'q'), toolResult(3, 'a')], running: true })
+    let rowRenders = 0
+    h.props.renderSlot = ((key: string, owner: object, opts?: { fallback?: React.ReactNode }) => {
+      if (key === 'conversation.chat.streamingCall') return opts?.fallback ?? null
+      if ((owner as RoutedChatNodeOwner).node.kind !== 'tool-call') return null
+      rowRenders += 1
+      return <div data-testid="counting-row" />
+    })
+    render(<h.ChatView {...h.props} />)
+    const afterMount = rowRenders
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'tool-call', callId: 'c1', name: 'bash', argsRaw: '{"com' },
+      ] } })
+    })
+    act(() => {
+      h.set({ partial: { turn: 2, step: 1, blocks: [
+        { kind: 'tool-call', callId: 'c1', name: 'bash', argsRaw: '{"command":"ls' },
+      ] } })
+    })
+    expect(rowRenders).toBe(afterMount)
+  })
+
   it('prepend preserves a semantic row; a trailing user node force-scrolls', () => {
     const h = makeHarness({ nodes: [user(5, 'later'), assistant(6, 'a')], hasMore: true })
     const view = render(<h.ChatView {...h.props} />)

@@ -1,0 +1,48 @@
+/* One collapsed tool-row line: 14px leading slot, title, separator dot, and
+   the argument stream filling the rest. Heights match the Think row so the
+   flow rhythm does not change when the finalized card replaces this row. */
+
+.root {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dot {
+  flex: none;
+  width: 14px;
+  margin-right: 8px;
+}
+
+.title {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.separator {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  margin: 0 8px;
+  border-radius: 1px;
+  background: var(--dsw-alias-label-caption);
+}
+
+/* Follow-end: the row scrolls itself to the newest characters, so clipping
+   (not an ellipsis) is what the reader should see at the right edge. */
+.summary {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+  text-overflow: clip;
+}

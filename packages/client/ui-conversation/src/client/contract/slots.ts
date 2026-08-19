@@ -93,6 +93,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'conversation.chat.commandview': { kind: 'keyed'; scope: 'session'; owner: CommandRowOwnerProps }
     /**
+     * The still-streaming Tool call's row, keyed by the wire Tool name — the
+     * same open key domain as `tool.call.toolview`, so whoever owns how one
+     * tool's settled card looks owns its argument-streaming preview too. The
+     * chat view renders it at the flow tail, the exact position the
+     * materialized card takes once the Assistant message finalizes, so the
+     * swap costs no layout move; an unclaimed key falls back to the shipped
+     * generic streaming row. The owner passes the raw argument text
+     * accumulated so far ({@link StreamingCallOwnerProps}), which is a JSON
+     * PREFIX by definition — read it as text, never assume it parses.
+     */
+    'conversation.chat.streamingCall': { kind: 'keyed'; scope: 'session'; owner: StreamingCallOwnerProps }
+    /**
      * The completed Turn Node's extension chain, rendered before that Node's
      * IconActions. Entries derive a match from the engine-owned Turn and
      * closing seq before mounting, so presentation components never mount
@@ -369,6 +381,33 @@ export interface ChatNodeOwnerProps {
 /** Full props of one registered keyed Chat business renderer. */
 export type ChatNodeViewProps<Kind extends ChatNodeKind = ChatNodeKind> =
   PropsRuntime<'conversation.chat.node', Kind> & PropsLocale<'conversation'>
+
+/**
+ * Owner currency of the streaming Tool-call seat: one in-flight `tool-call`
+ * block of the partial Assistant projection. Every field moves while the
+ * model emits argument deltas, so a row here is a pure function of what the
+ * stream has said so far and nothing is stable enough to memoize on.
+ */
+export interface StreamingCallOwnerProps {
+  /** Provider call identity; empty until a delta carries one. */
+  callId: string
+  /** Wire Tool name and keyed dispatch value; empty until a delta names it. */
+  toolName: string
+  /** Argument text accumulated so far: an incomplete JSON prefix, not a value. */
+  argsRaw: string
+  /** Owning agent turn of the partial Assistant this call streams inside. */
+  turn: number
+  /** Owning model step of the same partial Assistant. */
+  step: number
+  /** Session workspace root, for displaying an argument path relatively. */
+  cwd?: string | undefined
+  /** Open a Tool argument path through the Host (settled tool-row semantics). */
+  openFile: (path: string) => void
+}
+
+/** Full props of a registered streaming Tool-call row. */
+export type StreamingCallViewProps =
+  PropsRuntime<'conversation.chat.streamingCall'> & PropsLocale<'conversation'>
 
 /** Owner currency of the details panel's Tool output renderer. */
 export interface DetailsToolOwnerProps {
@@ -709,7 +748,7 @@ export interface ChatViewInjected {
 
 /** Full chat-view component props: runtime & its Tool/command/tail render shares & store & injected & locale seat. */
 export type ChatViewSlotProps =
-  PropsRuntime<'conversation.view'> & PropsRenderSlots<'conversation.chat.node'>
+  PropsRuntime<'conversation.view'> & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.streamingCall'>
   & PropsStore<ChatStore> & ChatViewInjected & PropsLocale<'conversation'>
 
 /**
